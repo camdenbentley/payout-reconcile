@@ -24,6 +24,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--payouts", action="append", default=[], metavar="FILE", help="Shopify payout summary CSV or ZIP (repeatable)")
     p.add_argument("--orders", action="append", default=[], metavar="FILE", help="Shopify orders CSV or ZIP (repeatable)")
     p.add_argument("--bank", action="append", default=[], metavar="FILE", help="Bank statement CSV or ZIP (repeatable)")
+    p.add_argument("--retries", action="append", default=[], metavar="FILE",
+                   help="CSV linking failed payouts to retry payouts; columns Failed Payout ID, Retry Payout ID (repeatable)")
+    p.add_argument("--link-retries", action="store_true",
+                   help="Automatically link failed payouts when payout summaries uniquely explain the carried amount")
     p.add_argument("--as-of", metavar="DATE", help="Reconciliation date, YYYY-MM-DD (default: today)")
     p.add_argument("--default-currency", metavar="CODE", help="ISO currency to use when a Shopify file has no currency")
     p.add_argument("--bank-currency", metavar="CODE", help="Currency for bank rows without a currency")
@@ -106,9 +110,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             order_prefix=args.order_prefix, order_suffix=args.order_suffix,
             date_format=args.date_format, encoding=args.encoding,
             keep_duplicates=args.keep_duplicates, combine=not args.no_combine,
-            max_combine=args.max_combine, bank_map=bank_map,
+            max_combine=args.max_combine, bank_map=bank_map, link_retries=args.link_retries,
         )
-        report = reconcile_files(args.transactions, args.payouts, args.orders, args.bank, opts)
+        report = reconcile_files(args.transactions, args.payouts, args.orders, args.bank, opts, retries=args.retries)
         content = render(report, args.format, args.all_issues)
         outputs: Dict[Path, str] = {}
         if args.output:
@@ -119,7 +123,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if any(_same(target, existing) for existing in outputs):
                     raise InputError(f"report and CSV export would write to the same path: {target}")
                 outputs[target] = data
-        inputs = [Path(p) for p in args.transactions + args.payouts + args.orders + args.bank]
+        inputs = [Path(p) for p in args.transactions + args.payouts + args.orders + args.bank + args.retries]
         for target in outputs:
             if any(_same(target, source) for source in inputs):
                 raise InputError(f"refusing to overwrite input file: {target}")

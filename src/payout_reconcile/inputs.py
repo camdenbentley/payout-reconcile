@@ -238,7 +238,8 @@ def load_summaries(paths: Sequence[str], opts: Options, issues: List[Issue]) -> 
                 raise InputError(f"{r.where}: {exc}") from exc
         groups.append(group)
     return merge_exports(groups, opts, issues, "payout summaries",
-                         lambda s: (s.day, s.status, s.total, s.currency, s.reference, s.payout_id, s.entity))
+                         lambda s: (s.day, s.status, s.total, s.currency, s.reference, s.payout_id, s.entity,
+                                    tuple((k, v) for k, v in s.raw if k in ("retriedinpayoutid", "retryof") and v)))
 
 
 def load_orders(paths: Sequence[str], opts: Options, issues: List[Issue]) -> List[Order]:

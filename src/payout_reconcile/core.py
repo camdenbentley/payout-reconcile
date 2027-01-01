@@ -207,6 +207,7 @@ class Options:
     combine: bool = True
     max_combine: int = 3
     bank_map: Dict[str, str] = field(default_factory=dict)
+    link_retries: bool = False
 
 
 def _decode(data: bytes, encoding: str, source: str) -> str:

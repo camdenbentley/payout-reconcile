@@ -109,6 +109,7 @@ The export directory contains:
 | `bank.csv` | Status of each bank entry |
 | `monthly.csv` | Charges, refunds, fees, reserves, and other activity by transaction month and currency |
 | `journal.csv` | Balanced journal lines for sent payouts, with the bank matching status |
+| `retries.csv` | Failed payouts and their retries; only when retry linking is used |
 
 Reports can also be written as `text`, `json`, or `markdown` with `--format`.
 
@@ -153,11 +154,36 @@ The default window starts on the payout date and ends five business days later. 
 
 Order numbers match with or without a leading `#`. If an order and its payment use different currencies, the tool uses the presentment amount when its currency matches the order currency. No exchange rates are estimated.
 
+## Failed and retried payouts
+
+When a failed payout is retried, Shopify adds its amount to, or deducts it from, a later payout. Create a CSV file from the details shown for those payouts:
+
+```csv
+Failed Payout ID,Retry Payout ID
+900001,900002
+```
+
+```bash
+payout-reconcile examples/transactions.csv --payouts examples/payouts.csv --bank examples/bank.csv --retries retries.csv --as-of 2027-01-01
+```
+
+The retry file can also include `Currency` and `Business Entity ID` to distinguish payouts that share an ID. Several failed payouts can be included in one later payout, and a retry that fails again can point to another payout. Negative payouts keep their sign.
+
+Instead of a separate file, add optional columns to the payout summary with a `Payout ID` column: put the later payout's ID in `Retried In Payout ID` on the failed payout, or put the failed payout IDs, separated by semicolons, in `Retry Of` on the later payout.
+
+Use `--link-retries` to infer links. The tool looks for a later payout in the same currency and business entity whose summary differs from its transactions by exactly the failed amount, or a payout with no transactions of its own whose total equals that amount. Only a unique match is linked; ambiguous cases are warnings. Automatic matching links at most one inferred failed payout directly to each later payout.
+
+The carried amount is included when checking the later payout's total and matching it to the bank. The later payout's journal entry includes the original transactions, so sales and fees are recorded once. A failed payout becomes an informational note when its final retry is matched to the bank, or when that retry was sent and no bank statement is supplied. Retries that have not reached the bank remain warnings; if the final retry failed, it remains an error. Retries dated after `--as-of` do not resolve the earlier failure.
+
+These links describe amounts carried forward. The later payout's transaction export should contain only its new transactions, not copies of the failed payout's transactions. Reports and the export directory include a retry history (`retries.csv`) when retry linking is used.
+
 ## Options
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `--payouts FILE` | none | Payout summary export; repeatable |
+| `--retries FILE` | none | CSV linking failed payouts to later retry payouts; repeatable |
+| `--link-retries` | off | Automatically link unique failed-payout retries using payout summaries |
 | `--orders FILE` | none | Shopify orders export; repeatable |
 | `--bank FILE` | none | Bank statement; repeatable |
 | `--as-of DATE` | today | Date used to decide whether payments and deposits are overdue, YYYY-MM-DD |
@@ -182,7 +208,7 @@ Order numbers match with or without a leading `#`. If an order and its payment u
 | `--format FORMAT` | text | text, json, markdown, or html |
 | `--all-issues` | off | Show informational notes; JSON always includes them |
 | `-o, --output FILE` | stdout | Write the report to a file |
-| `--export-dir DIR` | none | Write the six CSV files |
+| `--export-dir DIR` | none | Write the six CSV files, plus `retries.csv` when retry linking is used |
 | `--force` | off | Overwrite existing output files; input files are never overwritten |
 | `--fail-on LEVEL` | error | Exit with 1 on errors, on warnings and errors (`warning`), or never (`none`) |
 | `--version` | | Show the installed version |
@@ -210,7 +236,7 @@ print(report["counts"]["error"])           # 0
 
 - This tool supports reconciliation; it does not replace an accountant's review. Journal entries are generic proposals and must be mapped to your own chart of accounts. Payouts without transaction-level detail do not produce journal entries.
 - Amounts use the signed values exported by Shopify: refunds and deductions are negative. Processing fees in the `Fee` column are normally positive and are shown as negative amounts in summary breakdowns.
-- Retried payouts are not automatically linked to the failed payout that preceded them. Failed payouts are reported for manual review.
+- Failed payouts remain errors unless retry links are supplied or `--link-retries` is used.
 - The as-of date controls timing checks and excludes later bank entries. It does not remove later Shopify transactions; those transactions are flagged instead.
 - Everything runs locally. Reports and CSV exports may still contain order numbers and bank descriptions, so store them as carefully as the original files. Exported CSV text that could be interpreted as a spreadsheet formula is prefixed with an apostrophe.
 

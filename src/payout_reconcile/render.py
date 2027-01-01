@@ -56,11 +56,17 @@ def sections(report: dict, all_issues: bool = False) -> List[tuple]:
                 p["bank_ids"], p["match_method"]] for p in report["payouts"]]
     issues = [[i["severity"], i["code"], i["reference"], i["currency"], i["amount"], i["message"]]
               for i in report["issues"] if all_issues or i["severity"] != "info"]
-    return [
+    result = [
         ("Currency totals", ["Currency", "Charges", "Refunds", "Fees", "Reserves", "Net", "Matched bank"], cur_rows),
         ("Payouts", ["Payout", "Date", "Currency", "Amount", "Status", "Bank", "Bank entry", "Method"], payouts),
         ("Issues", ["Severity", "Code", "Reference", "Currency", "Amount", "Message"], issues),
     ]
+    if report.get("retries"):
+        rows = [[r["failed_payout"], r["retry_payout"], r["final_payout"], r["currency"], r["amount"],
+                 r["method"], r["status"], r["bank_ids"]] for r in report["retries"]]
+        result.insert(2, ("Retried payouts", ["Failed payout", "Retry payout", "Final payout", "Currency",
+                                               "Amount", "Link", "Status", "Bank entry"], rows))
+    return result
 
 
 def _summary(report: dict) -> str:
@@ -75,7 +81,8 @@ def _full_sections(report: dict, all_issues: bool) -> List[tuple]:
     result.insert(1, ("Monthly activity by transaction date", ["Month", "Currency"] + [k.replace("_", " ").title() for k in BREAKDOWN] + ["Net"],
                       [[m["month"], m["currency"]] + [m[k] for k in BREAKDOWN] + [m["net"]] for m in report["monthly"]]))
     if report["orders"]:
-        result.insert(3, ("Orders", ["Order", "Date", "Currency", "Total", "Charged", "Refunded in order", "Refunded in payments", "Status"],
+        position = next(i for i, section in enumerate(result) if section[0] == "Payouts") + 1
+        result.insert(position, ("Orders", ["Order", "Date", "Currency", "Total", "Charged", "Refunded in order", "Refunded in payments", "Status"],
                           [[o["order"], o["date"], o["currency"], o["total"], o["charged"], o["order_refunded"],
                             o["payment_refunded"], o["status"]] for o in report["orders"]]))
     return result
@@ -160,7 +167,7 @@ def csv_text(rows: List[dict], columns: Sequence[str]) -> str:
 
 def export_files(report: dict) -> dict:
     activity = BREAKDOWN + ["rounding_difference", "net"]
-    return {
+    files = {
         "payouts.csv": csv_text(report["payouts"], ["id", "date", "currency", "status", "amount", "summary_total",
                                                    "transactions", "reference", "bank_status", "bank_ids", "bank_date",
                                                    "match_method", "bank_deadline", "entity"]),
@@ -171,3 +178,8 @@ def export_files(report: dict) -> dict:
         "monthly.csv": csv_text(report["monthly"], ["month", "currency"] + activity),
         "journal.csv": csv_text(report["journal"], ["journal_id", "date", "currency", "account", "debit", "credit", "bank_status"]),
     }
+    if "retries" in report:
+        files["retries.csv"] = csv_text(report["retries"], ["failed_payout", "retry_payout", "final_payout",
+                                                           "failed_date", "retry_date", "currency", "amount",
+                                                           "method", "status", "bank_ids"])
+    return files

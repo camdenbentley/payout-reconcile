@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .core import InputError, Issue, Options, ZERO, add_business_days, business_days_since, currency, fmt
+from .retries import link_retries, load_retry_links, summary_retry_links
 from .inputs import (
     BankEntry, Order, Summary, Transaction, load_bank, load_orders, load_summaries,
     load_transactions, order_key, status_group,
@@ -76,6 +77,13 @@ class Payout:
     match_method: str = ""
     has_breakdown: bool = True
     shopify_id: str = ""
+    carried: Decimal = ZERO
+    retry_ids: List[str] = field(default_factory=list)
+    carried_transactions: List[Transaction] = field(default_factory=list)
+    carried_complete: bool = True
+    total_issue: Optional[Issue] = field(default=None, repr=False)
+    missing_issue: Optional[Issue] = field(default=None, repr=False)
+    summary_where: str = ""
 
 
 def _group_transactions(transactions: List[Transaction], issues: List[Issue]) -> List[Payout]:
@@ -148,10 +156,12 @@ def _group_transactions(transactions: List[Transaction], issues: List[Issue]) ->
 def _attach(p: Payout, s: Summary, issues: List[Issue]) -> None:
     p.summary_total = s.total
     p.reference = s.reference
+    p.summary_where = s.where
     if p.amount != s.total:
-        issues.append(Issue("error", "payout_total_mismatch", p.id,
+        p.total_issue = Issue("error", "payout_total_mismatch", p.id,
                             f"Transaction net {fmt(p.amount)} differs from payout summary {fmt(s.total)} ({s.where}).",
-                            p.currency, s.total - p.amount))
+                            p.currency, s.total - p.amount)
+        issues.append(p.total_issue)
     if p.day != s.day:
         issues.append(Issue("error", "payout_date_mismatch", p.id,
                             f"Transaction payout date {p.day} differs from summary date {s.day}.", p.currency))
@@ -240,9 +250,11 @@ def _merge_summaries(payouts: List[Payout], summaries: List[Summary], issues: Li
     for si in remaining_s:
         p = _summary_payout(summaries[si], si + 1)
         added.append(p)
-        issues.append(Issue("error", "missing_payout_transactions", p.id,
+        p.summary_where = summaries[si].where
+        p.missing_issue = Issue("error", "missing_payout_transactions", p.id,
                             f"Payout summary row {summaries[si].where} has no matching transactions.",
-                            p.currency, p.amount))
+                            p.currency, p.amount)
+        issues.append(p.missing_issue)
     result = [p for i, p in enumerate(payouts) if i not in removed] + added
 
     # Make report identifiers unique even for conflicting currencies or repeated summary rows.
@@ -742,7 +754,9 @@ def make_journal(payouts: List[Payout]) -> List[dict]:
                     "bank_status": p.bank_status,
                 })
 
-        b = breakdown(p.transactions)
+        if not p.carried_complete:
+            continue
+        b = breakdown(p.transactions + p.carried_transactions)
         add("Bank", p.amount)
         amounts: "OrderedDict[str, Decimal]" = OrderedDict()
         for key in BREAKDOWN + ["rounding_difference"]:
@@ -753,9 +767,143 @@ def make_journal(payouts: List[Payout]) -> List[dict]:
     return rows
 
 
+def apply_retries(payouts: List[Payout], linked: Dict[int, Tuple[int, str]], issues: List[Issue]) -> None:
+    """Carry failed payout amounts and transaction details into later payouts."""
+    if not linked:
+        return
+    incoming: Dict[int, List[int]] = defaultdict(list)
+    for fi, (ri, _) in sorted(linked.items()):
+        incoming[ri].append(fi)
+
+    totals: Dict[int, Tuple[Decimal, List[Transaction], bool]] = {}
+
+    def resolve(start: int) -> None:
+        stack = [(start, False)]
+        while stack:
+            i, ready = stack.pop()
+            if i in totals:
+                continue
+            if not ready:
+                stack.append((i, True))
+                stack.extend((j, False) for j in incoming.get(i, []) if j not in totals)
+                continue
+            p = payouts[i]
+            carried = ZERO
+            carried_tx: List[Transaction] = []
+            complete = True
+            for j in incoming.get(i, []):
+                a, ts, c = totals[j]
+                carried += a
+                carried_tx.extend(ts)
+                complete = complete and c
+            if incoming.get(i):
+                p.carried = carried
+                p.retry_ids = [payouts[j].id for j in incoming[i]]
+                p.carried_transactions = carried_tx
+                p.carried_complete = complete
+                if p.has_breakdown:
+                    p.amount += carried
+                    if p.summary_total is not None:
+                        old = p.total_issue
+                        replacement = None
+                        if p.amount != p.summary_total:
+                            replacement = Issue(
+                                "error", "payout_total_mismatch", p.id,
+                                f"Transaction net {fmt(p.amount - carried)} plus retried payouts {fmt(carried)} "
+                                f"differs from payout summary {fmt(p.summary_total)} ({p.summary_where}).",
+                                p.currency, p.summary_total - p.amount)
+                        if old is not None:
+                            idx = next(k for k, item in enumerate(issues) if item is old)
+                            issues.pop(idx)
+                            if replacement is not None:
+                                issues.insert(idx, replacement)
+                        elif replacement is not None:
+                            issues.append(replacement)
+                        p.total_issue = replacement
+                else:
+                    # Summary-only retry: its summary is already the amount sent to the bank.
+                    if p.missing_issue is not None:
+                        idx = next(k for k, item in enumerate(issues) if item is p.missing_issue)
+                        issues.pop(idx)
+                    if p.amount != carried:
+                        issues.append(Issue(
+                            "error", "payout_total_mismatch", p.id,
+                            f"Retried payouts total {fmt(carried)} differs from payout summary {fmt(p.amount)} ({p.summary_where}).",
+                            p.currency, p.amount - carried))
+                    elif p.carried_complete:
+                        p.has_breakdown = True
+                    if p.carried_complete and p.amount != carried:
+                        p.carried_complete = False
+            totals[i] = (p.amount, list(p.transactions) + list(carried_tx),
+                         p.has_breakdown and p.carried_complete)
+
+    for i in sorted(incoming):
+        resolve(i)
+
+
+def report_retries(payouts: List[Payout], linked: Dict[int, Tuple[int, str]], opts: Options,
+                   issues: List[Issue], bank_checked: bool) -> List[dict]:
+    if not linked:
+        return []
+    rows = []
+    for fi, (ri, method) in sorted(linked.items()):
+        f, r = payouts[fi], payouts[ri]
+        end = ri
+        chain = [r.id]
+        while end in linked:
+            end = linked[end][0]
+            chain.append(payouts[end].id)
+        final = payouts[end]
+        sg = status_group(final.status)
+        future = final.day is not None and final.day > opts.as_of
+        if future:
+            state, severity = "after_as_of", "warning"
+        elif sg == "failed":
+            state, severity = "failed", "error"
+        elif sg in ("pending", "scheduled"):
+            state, severity = sg, "warning"
+        elif sg != "sent":
+            state, severity = "unknown", "error"
+        elif not bank_checked:
+            state, severity = "sent", "info"
+        elif final.bank_status == "matched":
+            state, severity = "matched", "info"
+        elif final.bank_status == "zero":
+            state, severity = "offset", "warning"
+        else:
+            state, severity = final.bank_status, "warning"
+
+        amount = f.amount
+        rows.append({
+            "failed_payout": f.id, "retry_payout": r.id, "final_payout": final.id,
+            "failed_date": f.day, "retry_date": r.day, "currency": f.currency,
+            "amount": amount, "method": method, "status": state,
+            "bank_ids": list(final.bank_ids),
+        })
+        path = " -> ".join([f.id] + chain)
+        issues[:] = [
+            item for item in issues
+            if not (item.code == "failed_payout" and item.reference == f.id and item.currency == f.currency)
+        ]
+        if not future:
+            f.bank_status = "retried"
+        detail = {
+            "after_as_of": "the retry is later than the as-of date",
+            "failed": "the final payout also failed",
+            "sent": "the final payout was sent; no bank statement was checked",
+            "matched": "the final payout matched the bank",
+            "offset": "the final payout is zero; review how the amounts offset each other",
+        }.get(state, f"the final payout bank status is {state}")
+        issues.append(Issue(severity, "payout_retried", f.id,
+                            f"Failed payout carried forward: {path} ({method}); {detail}.",
+                            f.currency, amount))
+    return rows
+
+
 def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
                     orders: Sequence[str] = (), bank: Optional[Sequence[str]] = None,
-                    options: Optional[Options] = None) -> dict:
+                    options: Optional[Options] = None,
+                    retries: Sequence[str] = ()) -> dict:
     """Load local exports and return a reconciliation report with Decimal and date values."""
     opts = options or Options()
     if isinstance(transactions, str):
@@ -766,6 +914,8 @@ def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
         orders = [orders]
     if isinstance(bank, str):
         bank = [bank]
+    if isinstance(retries, str):
+        retries = [retries]
     for name in ("bank_days", "early_days", "order_days", "pending_days"):
         value = getattr(opts, name)
         if value < 0 or value > 366:
@@ -804,6 +954,12 @@ def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
             used.add(p.id)
     groups.sort(key=lambda p: (p.day or date.max, p.currency, p.id))
 
+    retry_links = load_retry_links(retries, opts)
+    for s in summaries:
+        retry_links.extend(summary_retry_links(s))
+    linked = link_retries(groups, retry_links, opts, issues) if retry_links or opts.link_retries else {}
+    apply_retries(groups, linked, issues)
+
     pending = [t for t in tx if not t.payout_id and (status_group(t.status) in ("pending", "scheduled") or t.payout_day is None)]
     for t in tx:
         if t.day > opts.as_of:
@@ -827,6 +983,13 @@ def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
             if status_group(p.status) == "failed":
                 issues.append(Issue("error", "failed_payout", p.id,
                                     f"Payout is {p.status}; check Shopify for a retry.", p.currency, p.amount))
+
+    retry_rows = report_retries(groups, linked, opts, issues, bool(bank))
+    for p in groups:
+        if p.retry_ids and not p.carried_complete and status_group(p.status) == "sent":
+            issues.append(Issue("warning", "retry_journal_unavailable", p.id,
+                                "Some failed payouts included in this retry have no transaction details; no journal entry was created.",
+                                p.currency, p.amount))
 
     order_results = _reconcile_orders(order_list, tx, opts, issues) if orders else []
 
@@ -873,7 +1036,7 @@ def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
     rank = {"error": 0, "warning": 1, "info": 2}
     issues.sort(key=lambda i: rank[i.severity])
     counts = {s: sum(1 for i in issues if i.severity == s) for s in rank}
-    return {
+    report = {
         "as_of": opts.as_of,
         "counts": {"transactions": len(tx), "payouts": len(groups),
                    "orders": len(order_list), "bank_entries": len(bank_entries), **counts},
@@ -885,3 +1048,6 @@ def reconcile_files(transactions: Sequence[str], payouts: Sequence[str] = (),
         "issues": [asdict(i) for i in issues],
         "journal": make_journal(groups),
     }
+    if linked or opts.link_retries or retries:
+        report["retries"] = retry_rows
+    return report
