@@ -177,6 +177,29 @@ The carried amount is included when checking the later payout's total and matchi
 
 These links describe amounts carried forward. The later payout's transaction export should contain only its new transactions, not copies of the failed payout's transactions. Reports and the export directory include a retry history (`retries.csv`) when retry linking is used.
 
+## QuickBooks and Xero exports
+
+Map the generic journal accounts to your own chart of accounts to create files for QuickBooks Online journal entry imports or Xero manual journal imports:
+
+```bash
+payout-reconcile examples/clean/transactions.csv --payouts examples/clean/payouts.csv --bank examples/clean/bank.csv --as-of 2027-01-01 --export-dir reconciliation --accounting both --account-map examples/account-map.json
+```
+
+`--accounting` accepts `quickbooks`, `xero`, or `both` and writes `quickbooks-journal.csv` and/or `xero-journal.csv` alongside the standard exports. The example mapping uses fictional account names and codes; replace them with your own. QuickBooks uses account names, while Xero uses account codes stored as strings to preserve leading zeros.
+
+The JSON mapping supports:
+
+- `accounts`: required unless `currency_accounts` covers every exported line. Keys are the account names in `journal.csv`. Each value can contain `quickbooks`, `xero`, and an optional `xero_tax_rate`.
+- `currency_accounts`: per-currency overrides, for example `"EUR": {"Bank": {"quickbooks": "EUR Checking", "xero": "091"}}`. Specified fields replace the corresponding fields in `accounts`.
+- `currencies`: optional list limiting which currencies are included in the accounting files.
+- `quickbooks_date_format` and `xero_date_format`: `%Y-%m-%d`, `%m/%d/%Y`, `%d/%m/%Y`, or `%Y/%m/%d`. Defaults are `%m/%d/%Y` for QuickBooks and `%d/%m/%Y` for Xero. Match the format expected by your accounting organization.
+- `xero_tax_rate`: default tax rate name exactly as it appears in Xero. Every Xero line needs a default or account-specific tax rate. The export does not calculate additional tax.
+- `xero_currency`: the currency expected by your Xero organization. Xero manual journal imports have no currency column, so exporting several currencies to Xero is rejected.
+- `xero_tracking`: up to two objects with `name` and `option`, applied to every Xero line.
+- `matched_only`: set to `true` to export only payouts matched to a bank entry.
+
+Lines mapped to the same account and tax rate within one journal are combined. Missing mappings and unbalanced journals stop the export before any output is written. Accounting exports also stop when the reconciliation contains errors; review those errors first, or pass `--accounting-allow-errors` to export anyway. Review the resulting files and test a small import before importing a full period.
+
 ## Options
 
 | Option | Default | Description |
@@ -209,6 +232,9 @@ These links describe amounts carried forward. The later payout's transaction exp
 | `--all-issues` | off | Show informational notes; JSON always includes them |
 | `-o, --output FILE` | stdout | Write the report to a file |
 | `--export-dir DIR` | none | Write the six CSV files, plus `retries.csv` when retry linking is used |
+| `--accounting FORMAT` | none | Also export `quickbooks`, `xero`, or `both` journal files; requires `--account-map` and `--export-dir` |
+| `--account-map FILE` | none | JSON chart-of-accounts mapping for accounting exports |
+| `--accounting-allow-errors` | off | Allow accounting exports when reconciliation errors exist |
 | `--force` | off | Overwrite existing output files; input files are never overwritten |
 | `--fail-on LEVEL` | error | Exit with 1 on errors, on warnings and errors (`warning`), or never (`none`) |
 | `--version` | | Show the installed version |
@@ -234,7 +260,7 @@ print(report["counts"]["error"])           # 0
 
 ## Limitations and data handling
 
-- This tool supports reconciliation; it does not replace an accountant's review. Journal entries are generic proposals and must be mapped to your own chart of accounts. Payouts without transaction-level detail do not produce journal entries.
+- This tool supports reconciliation; it does not replace an accountant's review. Journal entries are generic proposals and must be reviewed and mapped to your own chart of accounts, optionally using the QuickBooks and Xero exports. Payouts without transaction-level detail do not produce journal entries.
 - Amounts use the signed values exported by Shopify: refunds and deductions are negative. Processing fees in the `Fee` column are normally positive and are shown as negative amounts in summary breakdowns.
 - Failed payouts remain errors unless retry links are supplied or `--link-retries` is used.
 - The as-of date controls timing checks and excludes later bank entries. It does not remove later Shopify transactions; those transactions are flagged instead.

@@ -1,5 +1,5 @@
 """Offline reconciliation of Shopify orders, payments, payouts and bank deposits."""
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .core import InputError, Options
 from .reconcile import reconcile_files

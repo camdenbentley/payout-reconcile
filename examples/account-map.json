@@ -1,0 +1,57 @@
+{
+  "accounts": {
+    "Bank": {
+      "quickbooks": "Business Checking",
+      "xero": "090"
+    },
+    "Shopify Sales Clearing": {
+      "quickbooks": "Shopify Clearing",
+      "xero": "610"
+    },
+    "Sales Refunds": {
+      "quickbooks": "Sales Refunds",
+      "xero": "201"
+    },
+    "Chargebacks": {
+      "quickbooks": "Chargebacks",
+      "xero": "404"
+    },
+    "Shopify Reserves": {
+      "quickbooks": "Shopify Reserves",
+      "xero": "611"
+    },
+    "Shopify Bills": {
+      "quickbooks": "Shopify Fees",
+      "xero": "404"
+    },
+    "Marketplace Sales Tax": {
+      "quickbooks": "Marketplace Sales Tax",
+      "xero": "820"
+    },
+    "Shopify Adjustments": {
+      "quickbooks": "Shopify Adjustments",
+      "xero": "404"
+    },
+    "Payment Processing Fees": {
+      "quickbooks": "Merchant Fees",
+      "xero": "404"
+    },
+    "Reconciliation Differences": {
+      "quickbooks": "Reconciliation Differences",
+      "xero": "850"
+    }
+  },
+  "currency_accounts": {
+    "EUR": {
+      "Bank": {
+        "quickbooks": "EUR Checking",
+        "xero": "091"
+      }
+    }
+  },
+  "quickbooks_date_format": "%m/%d/%Y",
+  "xero_date_format": "%d/%m/%Y",
+  "xero_currency": "USD",
+  "xero_tax_rate": "Tax Exempt",
+  "matched_only": false
+}

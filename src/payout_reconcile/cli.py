@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from . import __version__
+from .accounting import accounting_files, load_account_map
 from .core import InputError, Options, ZERO, money, parse_date
 from .inputs import BANK_ALIASES
 from .reconcile import reconcile_files
@@ -52,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--all-issues", action="store_true", help="Include informational notes in text, Markdown and HTML reports")
     p.add_argument("-o", "--output", metavar="FILE", help="Write the report to a file instead of stdout")
     p.add_argument("--export-dir", metavar="DIR", help="Write payouts, issues, orders, bank, monthly and journal CSV files")
+    p.add_argument("--accounting", choices=["quickbooks", "xero", "both"],
+                   help="Also write QuickBooks Online and/or Xero journal imports to --export-dir")
+    p.add_argument("--account-map", metavar="FILE", help="JSON chart-of-accounts mapping for --accounting")
+    p.add_argument("--accounting-allow-errors", action="store_true",
+                   help="Allow accounting exports even when the reconciliation contains errors")
     p.add_argument("--force", action="store_true", help="Overwrite existing output files (never input files)")
     p.add_argument("--fail-on", choices=["error", "warning", "none"], default="error",
                    help="Exit with status 1 for errors (default), errors and warnings, or never")
@@ -87,6 +93,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.accounting and (not args.account_map or not args.export_dir):
+            raise InputError("--accounting requires --account-map and --export-dir")
+        if not args.accounting and (args.account_map or args.accounting_allow_errors):
+            raise InputError("--account-map and --accounting-allow-errors require --accounting")
+        account_config = load_account_map(args.account_map) if args.accounting else None
         bank_map: Dict[str, str] = {}
         for item in args.bank_map:
             if "=" not in item:
@@ -118,12 +129,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.output:
             outputs[Path(args.output)] = content
         if args.export_dir:
-            for name, data in export_files(report).items():
+            exported = export_files(report)
+            if args.accounting and account_config is not None:
+                exported.update(accounting_files(report, account_config, args.accounting, args.accounting_allow_errors))
+            for name, data in exported.items():
                 target = Path(args.export_dir) / name
                 if any(_same(target, existing) for existing in outputs):
                     raise InputError(f"report and CSV export would write to the same path: {target}")
                 outputs[target] = data
-        inputs = [Path(p) for p in args.transactions + args.payouts + args.orders + args.bank + args.retries]
+        inputs = [Path(p) for p in args.transactions + args.payouts + args.orders + args.bank + args.retries + ([args.account_map] if args.account_map else [])]
         for target in outputs:
             if any(_same(target, source) for source in inputs):
                 raise InputError(f"refusing to overwrite input file: {target}")
