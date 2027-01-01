@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "payout-reconcile"
+version = "0.1.0"
+description = "Offline reconciliation of Shopify orders, Shopify Payments transactions, payouts, and bank deposits."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Camden Bentley" }]
+requires-python = ">=3.9"
+keywords = ["shopify", "ecommerce", "payouts", "reconciliation", "accounting", "bookkeeping"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Financial and Insurance Industry",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/camdenbentley/payout-reconcile"
+Issues = "https://github.com/camdenbentley/payout-reconcile/issues"
+
+[project.scripts]
+payout-reconcile = "payout_reconcile.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+
+

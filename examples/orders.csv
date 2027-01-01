@@ -1,0 +1,14 @@
+Name,Financial Status,Paid at,Created at,Currency,Total,Refunded Amount,Payment Method,Lineitem quantity,Lineitem name
+#1001,partially_refunded,2026-12-14 10:00:00 -0600,2026-12-14 10:00:00 -0600,USD,120.00,20.00,shopify_payments,1,Canvas Tote
+#1001,,,,,,,,1,Gift Card Sleeve
+#1002,paid,2026-12-14 10:00:00 -0600,2026-12-14 10:00:00 -0600,USD,80.00,0.00,shopify_payments,1,Canvas Tote
+#1003,paid,2026-12-15 10:00:00 -0600,2026-12-15 10:00:00 -0600,USD,60.00,0.00,shopify_payments,1,Canvas Tote
+#1004,paid,2026-12-15 10:00:00 -0600,2026-12-15 10:00:00 -0600,USD,90.00,0.00,shopify_payments,1,Canvas Tote
+#1005,paid,2026-12-16 10:00:00 -0600,2026-12-16 10:00:00 -0600,USD,40.00,0.00,shopify_payments,1,Canvas Tote
+#1006,paid,2026-12-17 10:00:00 -0600,2026-12-17 10:00:00 -0600,USD,150.00,0.00,shopify_payments,1,Canvas Tote
+#1007,paid,2026-12-18 10:00:00 -0600,2026-12-18 10:00:00 -0600,USD,75.00,0.00,shopify_payments,1,Canvas Tote
+#1008,paid,2026-12-30 10:00:00 -0600,2026-12-30 10:00:00 -0600,USD,55.00,0.00,shopify_payments,1,Canvas Tote
+#1009,paid,2026-12-18 10:00:00 -0600,2026-12-18 10:00:00 -0600,USD,30.00,0.00,shopify_payments,1,Canvas Tote
+#1010,paid,2026-12-31 10:00:00 -0600,2026-12-31 10:00:00 -0600,USD,45.00,0.00,shopify_payments,1,Canvas Tote
+#1011,paid,2026-12-18 10:00:00 -0600,2026-12-18 10:00:00 -0600,USD,65.00,0.00,shopify_payments,1,Linen Cap
+#1012,paid,2026-12-19 10:00:00 -0600,2026-12-19 10:00:00 -0600,USD,35.00,0.00,paypal,1,Linen Cap

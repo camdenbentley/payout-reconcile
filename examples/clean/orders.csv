@@ -1,0 +1,4 @@
+Name,Financial Status,Paid at,Created at,Currency,Total,Refunded Amount,Payment Method,Lineitem quantity,Lineitem name
+#1001,paid,2026-12-14 10:00:00 -0600,2026-12-14 10:00:00 -0600,USD,120.00,0.00,shopify_payments,1,Canvas Tote
+#1001,,,,,,,,1,Gift Card Sleeve
+#1002,paid,2026-12-14 10:00:00 -0600,2026-12-14 10:00:00 -0600,USD,80.00,0.00,shopify_payments,1,Canvas Tote
